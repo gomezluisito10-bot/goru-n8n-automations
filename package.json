@@ -2,13 +2,15 @@
   "name": "goru-n8n-automations",
   "version": "1.0.0",
   "private": true,
-  "description": "Production-style n8n automations for Goru Studio: lead intake with AI scoring, RAG support hand-off, weekly BI report.",
+  "description": "Production-style n8n and Make automations for Goru Studio: lead intake with AI scoring, RAG support hand-off, weekly BI report.",
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "build": "node scripts/build.mjs && node scripts/build-make.mjs",
     "test": "node --test test/unit/*.test.mjs",
     "test:e2e": "node test/e2e/run.mjs",
-    "check": "npm run build && git diff --exit-code -- workflows/"
+    "check": "npm run build && git diff --exit-code -- workflows/ make/"
   }
 }
