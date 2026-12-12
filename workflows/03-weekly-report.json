@@ -1,0 +1,396 @@
+{
+  "id": "goruWeeklyRpt003",
+  "name": "03 · Weekly lead report (monday.com BI + AI summary)",
+  "active": false,
+  "nodes": [
+    {
+      "id": "32462b3d-274b-4bad-acad-08dd13d53d8c",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -340
+      ],
+      "parameters": {
+        "content": "## Weekly report\nEvery Monday at 8:00 (El Salvador time), or on demand through the webhook. Reads **every** board item with cursor pagination, computes the KPIs in code (numbers never come from the AI), then Claude writes a short summary. If Claude fails, the report still goes out with the numbers.",
+        "width": 520,
+        "height": 240
+      }
+    },
+    {
+      "id": "5a31c963-e77a-4b8e-a469-5ff71a6ac735",
+      "name": "Every Monday 8:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        -100
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "1eae5726-6398-4bec-ab67-8aaae6708485",
+      "name": "Run now webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        100
+      ],
+      "webhookId": "548a1719-c3fb-4627-a5a2-be156b615462",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "report/run",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "goruCredWebhook1",
+          "name": "Goru webhook secret"
+        }
+      }
+    },
+    {
+      "id": "342be835-7fea-4ad9-a36f-1eb258eae0ba",
+      "name": "First page request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Generated from src/ by scripts/build.mjs. Edit the source there, not here.\n\nfunction buildPageRequest(cursor, boardId) {\n  const fields = 'cursor items { id name created_at column_values (ids: [\"status\", \"numbers\", \"text\"]) { id text } }';\n  if (cursor) {\n    return {\n      query: 'query ($cursor: String!) { next_items_page (limit: 100, cursor: $cursor) { ' + fields + ' } }',\n      variables: { cursor },\n    };\n  }\n  return {\n    query: 'query ($board: [ID!]) { boards (ids: $board) { items_page (limit: 100) { ' + fields + ' } } }',\n    variables: { board: [String(boardId)] },\n  };\n}\n\nreturn [{ json: { request: buildPageRequest(null, $env.MONDAY_BOARD_ID) } }];\n"
+      }
+    },
+    {
+      "id": "d0f82222-3d73-4a0b-a293-053940158468",
+      "name": "Fetch monday page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MONDAY_API_URL || 'https://api.monday.com/v2' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "API-Version",
+              "value": "2024-10"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "goruCredMonday01",
+          "name": "monday.com API token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "10afb32a-c9a1-4df8-a9d7-05faef43d82e",
+      "name": "Read page",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Generated from src/ by scripts/build.mjs. Edit the source there, not here.\n\nfunction readPage(response) {\n  if (!response || typeof response !== 'object') throw new Error('monday.com returned an empty response');\n  if (Array.isArray(response.errors) && response.errors.length > 0) {\n    throw new Error('monday.com error: ' + (response.errors[0].message || 'unknown'));\n  }\n  const data = response.data || {};\n  const page = data.next_items_page || (Array.isArray(data.boards) && data.boards[0] ? data.boards[0].items_page : null);\n  if (!page) throw new Error('monday.com response has no items page');\n  return { items: Array.isArray(page.items) ? page.items : [], cursor: page.cursor || null };\n}\n\nfunction buildPageRequest(cursor, boardId) {\n  const fields = 'cursor items { id name created_at column_values (ids: [\"status\", \"numbers\", \"text\"]) { id text } }';\n  if (cursor) {\n    return {\n      query: 'query ($cursor: String!) { next_items_page (limit: 100, cursor: $cursor) { ' + fields + ' } }',\n      variables: { cursor },\n    };\n  }\n  return {\n    query: 'query ($board: [ID!]) { boards (ids: $board) { items_page (limit: 100) { ' + fields + ' } } }',\n    variables: { board: [String(boardId)] },\n  };\n}\n\nconst page = readPage($input.first().json);\nreturn [{ json: { count: page.items.length, cursor: page.cursor || '', request: page.cursor ? buildPageRequest(page.cursor, $env.MONDAY_BOARD_ID) : null } }];\n"
+      }
+    },
+    {
+      "id": "de42846f-90e4-4117-aa16-d512b8cace3e",
+      "name": "More pages?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "7d8847b6-9646-457b-aa68-537b09c09faa",
+              "leftValue": "={{ $json.cursor }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "2ac95997-76d7-44da-a6f6-898ab3e2bc41",
+      "name": "Compute KPIs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Generated from src/ by scripts/build.mjs. Edit the source there, not here.\n\nfunction readPage(response) {\n  if (!response || typeof response !== 'object') throw new Error('monday.com returned an empty response');\n  if (Array.isArray(response.errors) && response.errors.length > 0) {\n    throw new Error('monday.com error: ' + (response.errors[0].message || 'unknown'));\n  }\n  const data = response.data || {};\n  const page = data.next_items_page || (Array.isArray(data.boards) && data.boards[0] ? data.boards[0].items_page : null);\n  if (!page) throw new Error('monday.com response has no items page');\n  return { items: Array.isArray(page.items) ? page.items : [], cursor: page.cursor || null };\n}\n\nfunction computeKpis(items, now) {\n  const nowMs = Date.parse(now || new Date().toISOString());\n  const weekAgo = nowMs - 7 * 24 * 60 * 60 * 1000;\n  const byStatus = {};\n  const bySource = {};\n  let scoreSum = 0;\n  let scored = 0;\n  let newThisWeek = 0;\n  for (const item of items) {\n    const cols = {};\n    for (const col of item.column_values || []) cols[col.id] = col.text;\n    const status = cols.status || 'unknown';\n    byStatus[status] = (byStatus[status] || 0) + 1;\n    const source = cols.text || 'unknown';\n    bySource[source] = (bySource[source] || 0) + 1;\n    const score = Number.parseFloat(cols.numbers);\n    if (Number.isFinite(score)) {\n      scoreSum += score;\n      scored += 1;\n    }\n    const created = Date.parse(item.created_at);\n    if (Number.isFinite(created) && created >= weekAgo && created <= nowMs) newThisWeek += 1;\n  }\n  const total = items.length;\n  const leads = total - (byStatus.handoff || 0);\n  return {\n    total,\n    newThisWeek,\n    byStatus,\n    bySource,\n    averageScore: scored > 0 ? Math.round((scoreSum / scored) * 10) / 10 : null,\n    hotRate: leads > 0 ? Math.round(((byStatus.hot || 0) / leads) * 1000) / 10 : 0,\n    supportHandoffs: byStatus.handoff || 0,\n    generatedAt: new Date(nowMs).toISOString(),\n  };\n}\n\nfunction buildSummaryRequest(kpis, model, language) {\n  const lang = language === 'en' ? 'English' : 'Spanish';\n  return {\n    model: model || 'claude-opus-5-5',\n    max_tokens: 1024,\n    system:\n      'You write a short weekly executive summary for the owner of a small studio. Use only the numbers given. ' +\n      'Write 3 to 5 plain sentences in ' + lang + ': what happened, one insight, one recommended action. No markdown.',\n    messages: [{ role: 'user', content: '<kpis>\\n' + JSON.stringify(kpis, null, 2) + '\\n</kpis>' }],\n    output_config: { effort: 'low' },\n    fallbacks: 'default',\n  };\n}\n\n// Collect every page that \"Fetch monday page\" returned, one run per page.\nconst items = [];\nfor (let run = 0; run < 500; run++) {\n  let output;\n  try { output = $('Fetch monday page').all(0, run); } catch { break; }\n  if (!output || output.length === 0) break;\n  items.push(...readPage(output[0].json).items);\n}\nconst kpis = computeKpis(items, new Date().toISOString());\nreturn [{ json: { kpis, claudeRequest: buildSummaryRequest(kpis, $env.CLAUDE_MODEL, $env.REPORT_LANGUAGE) } }];\n"
+      }
+    },
+    {
+      "id": "6f5a353b-4959-463c-a8e4-845b65a266b0",
+      "name": "Summarize with Claude",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com') + '/v1/messages' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "anthropic-beta",
+              "value": "server-side-fallback-2026-07-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.claudeRequest) }}",
+        "options": {
+          "timeout": 90000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "goruCredClaude01",
+          "name": "Anthropic API key"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
+      "notes": "If this fails, the report goes out without the summary.",
+      "notesInFlow": true
+    },
+    {
+      "id": "67f80ead-8af6-4263-aeda-459a6f5835c0",
+      "name": "Format report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Generated from src/ by scripts/build.mjs. Edit the source there, not here.\n\nfunction extractClaudeText(response) {\n  if (!response || !Array.isArray(response.content) || response.stop_reason === 'refusal') return null;\n  const text = response.content\n    .filter((block) => block && block.type === 'text' && typeof block.text === 'string')\n    .map((block) => block.text)\n    .join('\\n')\n    .trim();\n  return text || null;\n}\n\nfunction formatReport(kpis, summary) {\n  const statusLine = Object.entries(kpis.byStatus)\n    .sort((a, b) => b[1] - a[1])\n    .map(([status, count]) => status + ' ' + count)\n    .join(', ');\n  const lines = [\n    'Items on the board: ' + kpis.total + ' (' + kpis.newThisWeek + ' new this week)',\n    'By status: ' + (statusLine || 'none'),\n    'Average lead score: ' + (kpis.averageScore === null ? 'n/a' : kpis.averageScore),\n    'Hot lead rate: ' + kpis.hotRate + '%',\n    'Support hand-offs: ' + kpis.supportHandoffs,\n    '',\n    summary || 'AI summary unavailable this week; the numbers above are complete.',\n  ];\n  return { title: 'Weekly lead report', text: lines.join('\\n'), severity: 'info', kpis };\n}\n\nconst kpis = $('Compute KPIs').first().json.kpis;\nconst response = $input.first().json;\nreturn [{ json: formatReport(kpis, response.error ? null : extractClaudeText(response)) }];\n"
+      }
+    },
+    {
+      "id": "d38f7899-f984-4f50-ad5f-d0eb2b9bb96c",
+      "name": "Send report",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        100
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "goruNotifySubw10",
+          "mode": "id"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Every Monday 8:00": {
+      "main": [
+        [
+          {
+            "node": "First page request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now webhook": {
+      "main": [
+        [
+          {
+            "node": "First page request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "First page request": {
+      "main": [
+        [
+          {
+            "node": "Fetch monday page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch monday page": {
+      "main": [
+        [
+          {
+            "node": "Read page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read page": {
+      "main": [
+        [
+          {
+            "node": "More pages?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "More pages?": {
+      "main": [
+        [
+          {
+            "node": "Fetch monday page",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Compute KPIs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute KPIs": {
+      "main": [
+        [
+          {
+            "node": "Summarize with Claude",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize with Claude": {
+      "main": [
+        [
+          {
+            "node": "Format report",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format report": {
+      "main": [
+        [
+          {
+            "node": "Send report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/El_Salvador",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "goruErrorHndlr00"
+  },
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

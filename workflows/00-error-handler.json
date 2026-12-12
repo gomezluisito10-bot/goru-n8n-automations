@@ -1,0 +1,107 @@
+{
+  "id": "goruErrorHndlr00",
+  "name": "00 · Error handler",
+  "active": false,
+  "nodes": [
+    {
+      "id": "f8a837af-37f6-43fc-ac07-e58ff0d6c386",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -260
+      ],
+      "parameters": {
+        "content": "## Global error handler\nEvery other workflow names this one as its error workflow. It posts the failed workflow, node, error and execution link to the team chat. It never forwards input data, so no customer details leave n8n.",
+        "width": 420,
+        "height": 220
+      }
+    },
+    {
+      "id": "fef05461-df36-416c-a471-84669bc5a424",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "560d5dc4-2972-4aed-a9c5-647a03dca96e",
+      "name": "Format alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Generated from src/ by scripts/build.mjs. Edit the source there, not here.\n\nfunction formatErrorAlert(errorData) {\n  // Built from the Error Trigger output. Only metadata: no input data, so no customer details leak.\n  const d = errorData && typeof errorData === 'object' ? errorData : {};\n  const execution = d.execution || {};\n  const workflow = d.workflow || {};\n  const error = execution.error || d.trigger?.error || {};\n  const lines = [\n    'Workflow: ' + (workflow.name || 'unknown') + (workflow.id ? ' (' + workflow.id + ')' : ''),\n    'Failed node: ' + (execution.lastNodeExecuted || error.node?.name || 'unknown'),\n    'Error: ' + String(error.message || 'unknown error').slice(0, 500),\n    'Mode: ' + (execution.mode || 'unknown'),\n  ];\n  if (execution.url) lines.push('Execution: ' + execution.url);\n  return { text: '[ERROR] Workflow failed\\n' + lines.join('\\n'), severity: 'error', title: 'Workflow failed' };\n}\n\nreturn [{ json: formatErrorAlert($input.first().json) }];\n"
+      }
+    },
+    {
+      "id": "7467871e-08b1-48b9-afe7-655548fa05a5",
+      "name": "Post alert to team chat",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NOTIFY_WEBHOOK_URL }}",
+        "sendHeaders": false,
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.text }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format alert": {
+      "main": [
+        [
+          {
+            "node": "Post alert to team chat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/El_Salvador",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

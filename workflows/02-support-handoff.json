@@ -1,0 +1,507 @@
+{
+  "id": "goruSupportHnd02",
+  "name": "02 · Support: RAG answer or hand-off to a person",
+  "active": false,
+  "nodes": [
+    {
+      "id": "b57da80b-cba8-4bef-abe1-55275c74e8fe",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -320
+      ],
+      "parameters": {
+        "content": "## Support hand-off\nAsks the Goru Asistente (RAG over the studio docs). If the docs do not cover the question, or the assistant is down, a person gets a monday.com item and a chat alert instead of the customer getting a made-up answer.",
+        "width": 520,
+        "height": 220
+      }
+    },
+    {
+      "id": "dc898ad4-5f0e-4e98-a2b7-bab969f33f13",
+      "name": "Support webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "eb3430b1-a2bc-4ee1-a827-b647cb852ddb",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "support",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "goruCredWebhook1",
+          "name": "Goru webhook secret"
+        }
+      }
+    },
+    {
+      "id": "4a0f2895-4af9-4366-a6f4-82c9afa92093",
+      "name": "Validate question",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Generated from src/ by scripts/build.mjs. Edit the source there, not here.\n\nfunction validateQuestion(body) {\n  const b = body && typeof body === 'object' && !Array.isArray(body) ? body : {};\n  if (typeof b.website === 'string' && b.website.trim() !== '') return { status: 'spam' };\n  const question = typeof b.question === 'string' ? b.question.normalize('NFC').replace(/\\s+/g, ' ').trim() : '';\n  const email = typeof b.email === 'string' ? b.email.trim().toLowerCase().slice(0, 254) : '';\n  const name = typeof b.name === 'string' ? b.name.replace(/\\s+/g, ' ').trim().slice(0, 120) : '';\n  const errors = [];\n  if (question.length < 2 || question.length > 500) errors.push('question');\n  if (email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email)) errors.push('email');\n  if (errors.length > 0) return { status: 'invalid', errors };\n  return { status: 'valid', request: { question, email, name } };\n}\n\nreturn [{ json: validateQuestion($input.first().json.body) }];\n"
+      }
+    },
+    {
+      "id": "976ec151-2e6b-4fdc-ab53-2bb4c4217455",
+      "name": "Validation result",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "5b3a263e-0e3e-4913-aa13-59df96b737e2",
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "valid",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "valid"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "1c8f08ac-04e6-46ff-a11d-a18ad50c7117",
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "invalid",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "invalid"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "0d1acf18-41cf-4945-a921-23bee5c0bcdc",
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "spam",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "spam"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "707a21ca-dfdd-4f19-a142-ae5850814cf8",
+      "name": "Respond 422 invalid",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'invalid', errors: $json.errors }) }}",
+        "options": {
+          "responseCode": 422
+        }
+      }
+    },
+    {
+      "id": "aff6dabc-6050-4500-a672-dbab79289aea",
+      "name": "Respond 200 (bot, ignored)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        380
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'received' }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "11def97a-2676-42d0-a004-da2f5b27d776",
+      "name": "Ask Goru Asistente",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.ASSISTANT_URL || 'http://localhost:8080') + '/api/chat' }}",
+        "sendHeaders": false,
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ question: $json.request.question }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "39699dbf-7fce-46b3-abe4-d3f67fafa738",
+      "name": "Decide hand-off",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Generated from src/ by scripts/build.mjs. Edit the source there, not here.\n\nfunction needsHuman(assistantResponse) {\n  // The assistant answers with no sources when the documents do not cover the question.\n  if (!assistantResponse || assistantResponse.error) return { handoff: true, reason: 'assistant_unavailable' };\n  if (typeof assistantResponse.answer !== 'string' || assistantResponse.answer.trim() === '') {\n    return { handoff: true, reason: 'empty_answer' };\n  }\n  if (!Array.isArray(assistantResponse.sources) || assistantResponse.sources.length === 0) {\n    return { handoff: true, reason: 'not_in_knowledge_base' };\n  }\n  return { handoff: false, reason: 'answered' };\n}\n\nfunction buildHandoffItem(request, reason, boardId) {\n  const columnValues = {\n    email: request.email ? { email: request.email, text: request.email } : null,\n    status: { label: 'handoff' },\n    text: 'support',\n    long_text: { text: 'Question: ' + request.question + '\\nReason: ' + reason },\n  };\n  if (!columnValues.email) delete columnValues.email;\n  return {\n    query:\n      'mutation ($board: ID!, $name: String!, $values: JSON!) { create_item (board_id: $board, item_name: $name, column_values: $values) { id } }',\n    variables: {\n      board: String(boardId),\n      name: 'Support: ' + (request.name || request.email || 'anonymous'),\n      values: JSON.stringify(columnValues),\n    },\n  };\n}\n\nconst request = $('Validate question').first().json.request;\nconst response = $input.first().json;\nconst decision = needsHuman(response);\nreturn [{ json: {\n  ...decision,\n  request,\n  answer: decision.handoff ? null : response.answer,\n  sources: decision.handoff ? [] : response.sources,\n  mondayRequest: decision.handoff ? buildHandoffItem(request, decision.reason, $env.MONDAY_BOARD_ID) : null,\n} }];\n"
+      }
+    },
+    {
+      "id": "8491b5c5-4db7-4388-aae2-77c48a59ef64",
+      "name": "Needs a person?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c5b6151c-ad21-4624-a9f4-02d24c9e7afb",
+              "leftValue": "={{ $json.handoff }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b6119728-26bf-4bcf-a16e-70b15901a90c",
+      "name": "Respond with answer",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        180
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'answered', answer: $json.answer, sources: $json.sources }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "777e416c-7c07-4efc-a2f0-3dfe5803a30e",
+      "name": "Create hand-off item",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MONDAY_API_URL || 'https://api.monday.com/v2' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "API-Version",
+              "value": "2024-10"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.mondayRequest) }}",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "goruCredMonday01",
+          "name": "monday.com API token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "2b27d1dd-d6ac-4a6d-a0b7-83e99c1cd2ff",
+      "name": "Prepare hand-off alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "// Generated from src/ by scripts/build.mjs. Edit the source there, not here.\n\nfunction assertMondayOk(response) {\n  // monday.com answers GraphQL errors with HTTP 200, so the status code alone is not enough.\n  if (!response || typeof response !== 'object') throw new Error('monday.com returned an empty response');\n  if (Array.isArray(response.errors) && response.errors.length > 0) {\n    const first = response.errors[0];\n    throw new Error('monday.com error: ' + (first && first.message ? first.message : 'unknown'));\n  }\n  if (response.error_message) throw new Error('monday.com error: ' + response.error_message);\n  return response.data || {};\n}\n\nconst data = assertMondayOk($input.first().json);\nconst decision = $('Decide hand-off').first().json;\nconst itemId = data.create_item ? data.create_item.id : null;\nreturn [{ json: { itemId, notification: {\n  title: 'Customer needs a person',\n  text: 'Question: ' + decision.request.question + '\\nReason: ' + decision.reason + (itemId ? '\\nmonday item ' + itemId : ''),\n  severity: 'warning',\n} } }];\n"
+      }
+    },
+    {
+      "id": "3675ee38-7520-487b-a81e-6ab43f629679",
+      "name": "Notify team",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        -100
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "goruNotifySubw10",
+          "mode": "id"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "9329b847-837f-48fe-aed1-5fea934e693c",
+      "name": "Respond hand-off",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1980,
+        -100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'handoff', message: $('Decide hand-off').first().json.request.email ? 'Gracias por su pregunta. Una persona del equipo le escribirá a su correo pronto.' : 'Gracias por su pregunta. Una persona del equipo la revisará. Si desea respuesta, déjenos su correo.' }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Support webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate question",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate question": {
+      "main": [
+        [
+          {
+            "node": "Validation result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validation result": {
+      "main": [
+        [
+          {
+            "node": "Ask Goru Asistente",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 422 invalid",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 200 (bot, ignored)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Goru Asistente": {
+      "main": [
+        [
+          {
+            "node": "Decide hand-off",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Decide hand-off",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide hand-off": {
+      "main": [
+        [
+          {
+            "node": "Needs a person?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs a person?": {
+      "main": [
+        [
+          {
+            "node": "Create hand-off item",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond with answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create hand-off item": {
+      "main": [
+        [
+          {
+            "node": "Prepare hand-off alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare hand-off alert": {
+      "main": [
+        [
+          {
+            "node": "Notify team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify team": {
+      "main": [
+        [
+          {
+            "node": "Respond hand-off",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/El_Salvador",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "goruErrorHndlr00"
+  },
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

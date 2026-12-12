@@ -1,0 +1,110 @@
+{
+  "id": "goruNotifySubw10",
+  "name": "10 · Notify team (sub-workflow)",
+  "active": false,
+  "nodes": [
+    {
+      "id": "478d6330-b2fc-434f-abc0-ea81ccf293c6",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -260
+      ],
+      "parameters": {
+        "content": "## Notify team\nCalled by the other workflows with `{ title, text, severity }`. One place to format and deliver messages: swapping Slack for email or WhatsApp is a change to this workflow only.",
+        "width": 420,
+        "height": 220
+      }
+    },
+    {
+      "id": "9779bdeb-af68-4c25-a050-834b542335b7",
+      "name": "When called by another workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "8b0a0ce0-517e-4727-a489-a81058248541",
+      "name": "Format message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Generated from src/ by scripts/build.mjs. Edit the source there, not here.\n\nfunction formatNotification(input) {\n  const i = input && typeof input === 'object' ? input : {};\n  const severity = ['info', 'warning', 'error'].includes(i.severity) ? i.severity : 'info';\n  const title = typeof i.title === 'string' && i.title.trim() ? i.title.trim() : 'Notification';\n  const text = typeof i.text === 'string' ? i.text : '';\n  return { text: '[' + severity.toUpperCase() + '] ' + title + (text ? '\\n' + text : ''), severity, title };\n}\n\nreturn $input.all().map((item) => ({ json: formatNotification(item.json.notification || item.json) }));\n"
+      }
+    },
+    {
+      "id": "3096b0d7-d861-46ee-a118-ca9b93b19202",
+      "name": "Post to team chat",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NOTIFY_WEBHOOK_URL }}",
+        "sendHeaders": false,
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.text }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "When called by another workflow": {
+      "main": [
+        [
+          {
+            "node": "Format message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format message": {
+      "main": [
+        [
+          {
+            "node": "Post to team chat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/El_Salvador",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "goruErrorHndlr00"
+  },
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
