@@ -47,3 +47,11 @@ test('every route of the first router answers the caller', () => {
   const responds = all.filter((m) => m.module === 'gateway:WebhookRespond').map((m) => m.mapper.status).sort();
   assert.deepEqual(responds, [200, 200, 201, 401, 422]);
 });
+
+test('Sheets API paths are relative to the module base URL', () => {
+  // The google-sheets "Make an API Call" module prefixes https://sheets.googleapis.com/v4/.
+  // A leading "/v4/..." ends in a Google "Page Not Found" error, found in the live test.
+  for (const m of all.filter((x) => x.module === 'google-sheets:makeAPICall')) {
+    assert.match(m.mapper.url, /^spreadsheets\//);
+  }
+});

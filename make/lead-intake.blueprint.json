@@ -257,7 +257,7 @@
                 "__IMTCONN__": 12712137
               },
               "mapper": {
-                "url": "/v4/spreadsheets/{{2.sheet_id}}/values/{{2.hoja}}!C2:C",
+                "url": "spreadsheets/{{2.sheet_id}}/values/{{2.hoja}}!C2:C",
                 "method": "GET",
                 "headers": [
                   {

@@ -103,7 +103,8 @@ const dedupe = {
   id: 9, module: 'google-sheets:makeAPICall', version: 2,
   parameters: { __IMTCONN__: IDS.google },
   mapper: {
-    url: '/v4/spreadsheets/{{2.sheet_id}}/values/{{2.hoja}}!C2:C',
+    // Path is relative to https://sheets.googleapis.com/v4/ (no leading /v4).
+    url: 'spreadsheets/{{2.sheet_id}}/values/{{2.hoja}}!C2:C',
     method: 'GET', headers: [{ key: 'Content-Type', value: 'application/json' }],
   },
   filter: filter('Lead válido', '{{4.estado}}', 'text:equal', 'valido'),
