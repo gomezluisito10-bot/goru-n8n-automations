@@ -55,3 +55,15 @@ test('Sheets API paths are relative to the module base URL', () => {
     assert.match(m.mapper.url, /^spreadsheets\//);
   }
 });
+
+test('the harness has the same logic without the webhook', () => {
+  const h = JSON.parse(readFileSync(new URL('../../make/lead-intake.harness.blueprint.json', import.meta.url)));
+  const text = JSON.stringify(h);
+  assert.equal(h.flow[0].module, 'scenario-service:StartSubscenario');
+  assert.ok(!text.includes('gateway:'), 'no webhook modules left');
+  assert.ok(!text.includes('__IMTHEADERS__'), 'no header lookups left');
+  assert.deepEqual(h.interface.input.map((i) => i.name), ['name', 'email', 'message', 'source', 'website', 'x_goru_key']);
+  const returns = JSON.stringify(h.flow).match(/scenario-service:ReturnData/g) || [];
+  const responds = JSON.stringify(bp.flow).match(/gateway:WebhookRespond/g) || [];
+  assert.equal(returns.length, responds.length);
+});

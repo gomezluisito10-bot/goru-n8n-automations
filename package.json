@@ -8,7 +8,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "node scripts/build.mjs && node scripts/build-make.mjs",
+    "build": "node scripts/build.mjs && node scripts/build-make.mjs && node scripts/build-make-harness.mjs",
     "test": "node --test test/unit/*.test.mjs",
     "test:e2e": "node test/e2e/run.mjs",
     "check": "npm run build && git diff --exit-code -- workflows/ make/"
